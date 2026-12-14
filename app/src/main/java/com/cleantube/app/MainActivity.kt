@@ -222,6 +222,11 @@ fun CleanTubeApp() {
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 if (url != null) currentUrl = url
                             }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                view?.evaluateJavascript(INJECTED_YT_SCRIPT, null)
+                            }
                         }
                         loadUrl("https://m.youtube.com")
                         webViewRef = this
@@ -314,3 +319,81 @@ fun CleanTubeApp() {
         )
     }
 }
+
+private const val INJECTED_YT_SCRIPT = """
+(function() {
+  if (window.__cleanTubeInjected) return;
+  window.__cleanTubeInjected = true;
+
+  // 1. Auto-skip & hide ads
+  setInterval(() => {
+    const skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
+    if (skipBtn) skipBtn.click();
+    document.querySelectorAll('ytm-promoted-sparkles-web-renderer, ytm-ad-slot-renderer, .ad-showing .ytp-ad-module').forEach(el => {
+      el.style.display = 'none';
+    });
+  }, 800);
+
+  // 2. Enhance YouTube's "Save to..." sheet with Search Bar + Multi-select
+  const enhanceSaveSheet = () => {
+    const sheets = document.querySelectorAll('ytm-bottom-sheet-renderer, tp-yt-paper-dialog, [role="dialog"]');
+    sheets.forEach(sheet => {
+      if (sheet.dataset.ctEnhanced) return;
+      const text = sheet.innerText || '';
+      if (!text.includes('Save to') && !text.includes('Watch later')) return;
+
+      sheet.dataset.ctEnhanced = 'true';
+
+      // Create Search Bar
+      const searchInput = document.createElement('input');
+      searchInput.type = 'text';
+      searchInput.placeholder = 'Search playlists...';
+      searchInput.style.cssText = 'width:calc(100% - 24px);margin:8px 12px;padding:10px 12px;border-radius:10px;border:1px solid #3ea6ff;background:#121212;color:#fff;font-size:15px;outline:none;box-sizing:border-box;';
+
+      // Create "Save Selected" button
+      const saveBtn = document.createElement('button');
+      saveBtn.innerText = 'Save Selected (0)';
+      saveBtn.style.cssText = 'width:calc(100% - 24px);margin:6px 12px 10px;padding:10px;border-radius:10px;border:none;background:#3ea6ff;color:#000;font-weight:bold;font-size:15px;cursor:pointer;';
+
+      const items = Array.from(sheet.querySelectorAll('ytm-playlist-add-to-option-renderer, ytm-menu-item, [role="menuitem"], [role="option"]'));
+      const selectedItems = new Set();
+
+      items.forEach(item => {
+        if (item.dataset.ctCheck) return;
+        item.dataset.ctCheck = 'true';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.style.cssText = 'width:20px;height:20px;margin-right:10px;accent-color:#3ea6ff;flex-shrink:0;';
+        cb.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (cb.checked) selectedItems.add(item);
+          else selectedItems.delete(item);
+          saveBtn.innerText = 'Save Selected (' + selectedItems.size + ')';
+        });
+        item.style.display = 'flex';
+        item.style.alignItems = 'center';
+        item.prepend(cb);
+      });
+
+      searchInput.addEventListener('input', () => {
+        const q = searchInput.value.toLowerCase();
+        items.forEach(item => {
+          const label = (item.innerText || '').toLowerCase();
+          item.style.display = label.includes(q) ? 'flex' : 'none';
+        });
+      });
+
+      saveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectedItems.forEach(item => item.click());
+      });
+
+      sheet.prepend(saveBtn);
+      sheet.prepend(searchInput);
+    });
+  };
+
+  const observer = new MutationObserver(() => enhanceSaveSheet());
+  observer.observe(document.body, { childList: true, subtree: true });
+})();
+"""
